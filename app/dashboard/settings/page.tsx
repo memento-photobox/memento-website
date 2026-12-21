@@ -9,7 +9,7 @@ type SettingsPageProps = {
 const errorMessages: Record<string, string> = {
   missing: "Semua field wajib diisi.",
   mismatch: "Password baru dan konfirmasi tidak cocok.",
-  too_short: "Password baru minimal 6 karakter.",
+  too_short: "Password baru minimal 8 karakter.",
   wrong_password: "Password lama salah.",
   db: "Gagal menyimpan ke database.",
 };

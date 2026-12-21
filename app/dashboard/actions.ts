@@ -3,9 +3,17 @@
 import { sha512 } from "js-sha512";
 import { redirect } from "next/navigation";
 
-import { clearDashboardSession, setDashboardSession } from "./auth";
+import {
+  clearDashboardSession,
+  requireDashboardSession,
+  requireSuperuserSession,
+  setDashboardSession,
+} from "./auth";
 import { db } from "@/utils/supabase/server";
 import { dateTimeInputToGmt7ISOString } from "@/app/lib/timezone";
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function loginDashboardAction(formData: FormData) {
   const email = formData.get("email")?.toString().trim().toLowerCase();
@@ -20,7 +28,7 @@ export async function loginDashboardAction(formData: FormData) {
 
   const { data: user, error } = await supabase
     .from("dashboard_users")
-    .select("id, email, role, booth_id")
+    .select("id, email, role, booth_id, password_hash")
     .eq("email", email)
     .eq("password_hash", passwordHash)
     .single();
@@ -39,13 +47,19 @@ export async function loginDashboardAction(formData: FormData) {
     boothName = booth?.name || null;
   }
 
-  await setDashboardSession({
-    userId: user.id,
-    email: user.email,
-    role: user.role,
-    boothId: user.booth_id !== null && user.booth_id !== undefined ? String(user.booth_id) : null,
-    boothName,
-  });
+  await setDashboardSession(
+    {
+      userId: user.id,
+      email: user.email,
+      role: user.role,
+      boothId:
+        user.booth_id !== null && user.booth_id !== undefined
+          ? String(user.booth_id)
+          : null,
+      boothName,
+    },
+    user.password_hash
+  );
 
   redirect("/dashboard");
 }
@@ -56,11 +70,14 @@ export async function logoutDashboardAction() {
 }
 
 export async function createBoothUserAction(formData: FormData) {
+  await requireSuperuserSession();
+
   const email = formData.get("email")?.toString().trim().toLowerCase();
   const password = formData.get("password")?.toString();
   const boothId = formData.get("booth_id")?.toString();
+  const boothIdNum = Number(boothId);
 
-  if (!email || !password || !boothId) {
+  if (!email || !password || !boothId || !Number.isInteger(boothIdNum) || boothIdNum < 0) {
     redirect("/dashboard/users?error=missing");
   }
 
@@ -104,8 +121,10 @@ export async function createBoothUserAction(formData: FormData) {
 
 // ── Global price ──────────────────────────────────────────────
 export async function updateGlobalPriceAction(formData: FormData) {
+  await requireSuperuserSession();
+
   const price = Number(formData.get("price"));
-  if (!price || price < 0) {
+  if (!Number.isFinite(price) || price <= 0) {
     redirect("/dashboard/pricing?error=invalid_price");
   }
 
@@ -127,9 +146,11 @@ export async function updateGlobalPriceAction(formData: FormData) {
 
 // ── Booth-specific price ──────────────────────────────────────
 export async function updateBoothPriceAction(formData: FormData) {
+  await requireSuperuserSession();
+
   const boothId = Number(formData.get("booth_id"));
   const price = Number(formData.get("price"));
-  if (Number.isNaN(boothId) || price < 0) {
+  if (!Number.isInteger(boothId) || boothId < 0 || !Number.isFinite(price) || price < 0) {
     redirect(`/dashboard/booths/${boothId}?error=invalid_price`);
   }
 
@@ -150,10 +171,12 @@ export async function updateBoothPriceAction(formData: FormData) {
 
 // ── Booth notice print ────────────────────────────────────────
 export async function updateBoothNoticePrintAction(formData: FormData) {
+  await requireSuperuserSession();
+
   const boothId = Number(formData.get("booth_id"));
   const raw = formData.get("notice_print")?.toString().trim();
 
-  if (Number.isNaN(boothId)) {
+  if (!Number.isInteger(boothId) || boothId < 0) {
     redirect(`/dashboard/booths/${boothId}?error=invalid_notice`);
   }
 
@@ -181,6 +204,8 @@ export async function updateBoothNoticePrintAction(formData: FormData) {
 
 // ── Voucher CRUD ──────────────────────────────────────────────
 export async function createVoucherAction(formData: FormData) {
+  await requireSuperuserSession();
+
   const name = formData.get("name")?.toString().trim();
   const code = formData.get("code")?.toString().trim().toUpperCase();
   const discountType = formData.get("discount_type")?.toString();
@@ -194,7 +219,23 @@ export async function createVoucherAction(formData: FormData) {
       .filter((v) => Number.isInteger(v) && v >= 0)
   )];
 
-  if (!name || !code || !discountType || !discountValue || !maxUsage || !expiresAt || allowedBoothIds.length === 0) {
+  const isValidDiscountType =
+    discountType === "percentage" || discountType === "nominal";
+  const isValidDiscountValue =
+    Number.isFinite(discountValue) &&
+    discountValue > 0 &&
+    (discountType !== "percentage" || discountValue <= 100);
+  const isValidMaxUsage = Number.isInteger(maxUsage) && maxUsage >= 1;
+
+  if (
+    !name ||
+    !code ||
+    !isValidDiscountType ||
+    !isValidDiscountValue ||
+    !isValidMaxUsage ||
+    !expiresAt ||
+    allowedBoothIds.length === 0
+  ) {
     redirect("/dashboard/pricing?error=missing");
   }
 
@@ -223,8 +264,10 @@ export async function createVoucherAction(formData: FormData) {
 }
 
 export async function deleteVoucherAction(formData: FormData) {
-  const voucherId = formData.get("voucher_id")?.toString();
-  if (!voucherId) return;
+  await requireSuperuserSession();
+
+  const voucherId = formData.get("voucher_id")?.toString().trim();
+  if (!voucherId || !UUID_RE.test(voucherId)) return;
 
   const supabase = await db();
 
@@ -240,8 +283,10 @@ export async function deleteVoucherAction(formData: FormData) {
 
 // ── User management ───────────────────────────────────────────
 export async function deleteUserAction(formData: FormData) {
-  const userId = formData.get("user_id")?.toString();
-  if (!userId) return;
+  await requireSuperuserSession();
+
+  const userId = formData.get("user_id")?.toString().trim();
+  if (!userId || !UUID_RE.test(userId)) return;
 
   const supabase = await db();
 
@@ -268,12 +313,13 @@ export async function deleteUserAction(formData: FormData) {
 
 // ── Change password ───────────────────────────────────────────
 export async function changePasswordAction(formData: FormData) {
-  const userId = formData.get("user_id")?.toString();
+  const session = await requireDashboardSession();
+  const userId = session.userId;
   const oldPassword = formData.get("old_password")?.toString();
   const newPassword = formData.get("new_password")?.toString();
   const confirmPassword = formData.get("confirm_password")?.toString();
 
-  if (!userId || !oldPassword || !newPassword || !confirmPassword) {
+  if (!oldPassword || !newPassword || !confirmPassword) {
     redirect("/dashboard/settings?error=missing");
   }
 
@@ -281,7 +327,7 @@ export async function changePasswordAction(formData: FormData) {
     redirect("/dashboard/settings?error=mismatch");
   }
 
-  if (newPassword.length < 6) {
+  if (newPassword.length < 8) {
     redirect("/dashboard/settings?error=too_short");
   }
 
@@ -311,6 +357,8 @@ export async function changePasswordAction(formData: FormData) {
     console.error("Failed to change password:", error);
     redirect("/dashboard/settings?error=db");
   }
+
+  await setDashboardSession(session, newHash);
 
   redirect("/dashboard/settings?success=password");
 }
