@@ -14,6 +14,7 @@ import { dateTimeInputToGmt7ISOString } from "@/app/lib/timezone";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EMAIL_RE = /^[^\s@<>"]+@[a-z0-9.-]+\.[a-z]{2,}$/i;
 
 export async function loginDashboardAction(formData: FormData) {
   const email = formData.get("email")?.toString().trim().toLowerCase();
@@ -77,7 +78,15 @@ export async function createBoothUserAction(formData: FormData) {
   const boothId = formData.get("booth_id")?.toString();
   const boothIdNum = Number(boothId);
 
-  if (!email || !password || !boothId || !Number.isInteger(boothIdNum) || boothIdNum < 0) {
+  if (
+    !email ||
+    !EMAIL_RE.test(email) ||
+    !password ||
+    password.length < 8 ||
+    !boothId ||
+    !Number.isInteger(boothIdNum) ||
+    boothIdNum < 0
+  ) {
     redirect("/dashboard/users?error=missing");
   }
 

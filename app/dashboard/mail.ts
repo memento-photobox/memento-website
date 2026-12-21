@@ -9,6 +9,15 @@ const transporter = createTransport({
   },
 });
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 export async function sendNoticePrintEmail(
   boothId: number,
   boothName: string,
@@ -16,21 +25,24 @@ export async function sendNoticePrintEmail(
   currentMonthPrints: number,
   monthLabel: string,
 ): Promise<void> {
+  const safeBoothName = escapeHtml(boothName || `Booth ${boothId}`);
+  const safeMonthLabel = escapeHtml(monthLabel);
+
   const mailOptions = {
     from: env.emailUser,
     to: env.emailUser,
-    subject: `[Memento] Notice Print Tercapai — ${boothName || `Booth ${boothId}`}`,
+    subject: `[Memento] Notice Print Tercapai — ${(boothName || `Booth ${boothId}`).replace(/[\r\n]+/g, " ")}`,
     html: `
       <div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;">
         <h2 style="margin:0 0 12px;">🖨️ Notice Print Tercapai</h2>
         <p>
-          Booth <strong>${boothName || `Booth ${boothId}`}</strong> (ID: ${boothId})
+          Booth <strong>${safeBoothName}</strong> (ID: ${boothId})
           telah mencapai batas notice print bulan ini.
         </p>
         <table style="margin:16px 0;border-collapse:collapse;width:100%;">
           <tr>
             <td style="padding:6px 12px 6px 0;color:#888;font-size:13px;">Periode</td>
-            <td style="padding:6px 0;font-weight:bold;">${monthLabel}</td>
+            <td style="padding:6px 0;font-weight:bold;">${safeMonthLabel}</td>
           </tr>
           <tr>
             <td style="padding:6px 12px 6px 0;color:#888;font-size:13px;">Notice Print</td>
@@ -60,6 +72,9 @@ export async function sendNoticePrintEmail(
 }
 
 export async function sendEmailToUser(toEmail: string, password: string): Promise<void> {
+  const safeEmail = escapeHtml(toEmail);
+  const safePassword = escapeHtml(password);
+
   const mailOptions = {
     from: env.emailUser,
     to: toEmail,
@@ -71,11 +86,11 @@ export async function sendEmailToUser(toEmail: string, password: string): Promis
         <table style="margin:16px 0;border-collapse:collapse;">
           <tr>
             <td style="padding:4px 12px 4px 0;font-weight:bold;">Email</td>
-            <td style="padding:4px 0;">${toEmail}</td>
+            <td style="padding:4px 0;">${safeEmail}</td>
           </tr>
           <tr>
             <td style="padding:4px 12px 4px 0;font-weight:bold;">Password</td>
-            <td style="padding:4px 0;"><code>${password}</code></td>
+            <td style="padding:4px 0;"><code>${safePassword}</code></td>
           </tr>
         </table>
         <p>Silakan login di dashboard dan segera ganti password Anda.</p>

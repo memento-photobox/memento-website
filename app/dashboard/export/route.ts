@@ -13,6 +13,19 @@ type ExportRow = {
   boothid: string;
 };
 
+function escapeHtmlCell(value: unknown): string {
+  let str = String(value ?? "");
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 export async function GET(request: NextRequest) {
   const session = await getDashboardSession();
   if (!session) {
@@ -68,7 +81,7 @@ export async function GET(request: NextRequest) {
   const body = rows
     .map(
       (row, i: number) =>
-        `<tr><td>${i + 1}</td><td>${formatDateTimeGmt7(row.created_at)}</td><td>${row.revenue}</td><td>${row.boothid}</td></tr>`
+        `<tr><td>${i + 1}</td><td>${escapeHtmlCell(formatDateTimeGmt7(row.created_at))}</td><td>${escapeHtmlCell(row.revenue)}</td><td>${escapeHtmlCell(row.boothid)}</td></tr>`
     )
     .join("");
 
